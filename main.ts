@@ -1,53 +1,51 @@
-// Boost X entry, 17 December 2026 edition on make.fun.
-// Four quote posts from @nabilavip, published spaced about
-// fifteen minutes apart, each answering a different @makefunai
-// pool post, each pool post liked from that same account.
-// Organic engagement only: no held or team accounts engaged.
-// This program validates POSTS.json and copies it unchanged to
-// the output directory. Deterministic, standard library, offline.
+// Entry point for the 17 Dec Boost X hand-in.
+// The four addresses in POSTS.json were posted in the morning
+// from the entrant account; this script only guards the list
+// and mirrors it into the output folder, byte for byte.
 
-import { copyFileSync, mkdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import path from "node:path";
 
-const EXPECTED_POSTS = 4;
-const HANDLE = "nabilavip";
-const STATUS_URL = /^https:\/\/x\.com\/([A-Za-z0-9_]+)\/status\/(\d+)$/;
+const WANTED = 4;
+const OWNER = "nabilavip";
+const LINK_SHAPE = /^https:\/\/x\.com\/([^/]+)\/status\/([0-9]+)$/;
 
-const botDir = process.env.MAKEFUN_BOT_DIR ?? "/bot";
-const outputDir = process.env.MAKEFUN_OUTPUT_DIR ?? "/output";
-const listPath = join(botDir, "POSTS.json");
+const sourceDir = process.env.MAKEFUN_BOT_DIR ?? "/bot";
+const targetDir = process.env.MAKEFUN_OUTPUT_DIR ?? "/output";
+const sourceFile = path.join(sourceDir, "POSTS.json");
 
-function loadPosts(path: string): string[] {
-  const parsed: unknown = JSON.parse(readFileSync(path, "utf8"));
-  const posts = (parsed as { posts?: unknown }).posts;
-  if (!Array.isArray(posts) || posts.some((p) => typeof p !== "string")) {
-    throw new Error("POSTS.json must hold a posts array of URL strings");
-  }
-  return posts as string[];
+const raw = await readFile(sourceFile, "utf8");
+const parsed = JSON.parse(raw) as { posts?: unknown };
+if (!Array.isArray(parsed.posts)) {
+  throw new Error("POSTS.json: top level must carry a posts list");
 }
 
-function validate(posts: string[]): void {
-  if (posts.length !== EXPECTED_POSTS) {
-    throw new Error(`this entry hands in ${EXPECTED_POSTS} posts, got ${posts.length}`);
-  }
-  const ids = new Set<string>();
-  for (const post of posts) {
-    const match = STATUS_URL.exec(post);
-    if (!match) throw new Error(`not an X status URL: ${post}`);
-    const [, handle, id] = match;
-    if (handle.toLowerCase() !== HANDLE) {
-      throw new Error(`post is not from @${HANDLE}: ${post}`);
-    }
-    if (ids.has(id)) throw new Error(`duplicate status id ${id}`);
-    ids.add(id);
-  }
+const links = parsed.posts;
+if (links.length !== WANTED) {
+  throw new Error(`POSTS.json: expected ${WANTED} links, saw ${links.length}`);
 }
 
-const posts = loadPosts(listPath);
-validate(posts);
-
-mkdirSync(outputDir, { recursive: true });
-copyFileSync(listPath, join(outputDir, "POSTS.json"));
-for (const [index, post] of posts.entries()) {
-  console.log(`  post ${index + 1}: ${post}`);
+const seen = new Set<string>();
+for (const link of links) {
+  if (typeof link !== "string") {
+    throw new Error("POSTS.json: every entry must be a string link");
+  }
+  const parts = LINK_SHAPE.exec(link);
+  if (parts === null) {
+    throw new Error(`POSTS.json: malformed status link ${link}`);
+  }
+  if (parts[1].toLowerCase() !== OWNER) {
+    throw new Error(`POSTS.json: ${link} is not an @${OWNER} post`);
+  }
+  if (seen.has(parts[2])) {
+    throw new Error(`POSTS.json: status ${parts[2]} listed twice`);
+  }
+  seen.add(parts[2]);
 }
+
+await mkdir(targetDir, { recursive: true });
+await writeFile(path.join(targetDir, "POSTS.json"), raw, "utf8");
+console.log(`handing in ${links.length} posts from @${OWNER}`);
+links.forEach((link, position) => {
+  console.log(`  ${position + 1}. ${link}`);
+});
